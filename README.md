@@ -1,0 +1,81 @@
+# InputSplice
+
+InputSplice records one Windows monitor and a synchronized timeline of keyboard and mouse events. Use it to review UI tests, document a workflow, or give an AI model the actions behind a screen recording.
+
+## Download and run
+
+[Download InputSplice.exe for Windows x64](https://github.com/rihadebilov/InputSplice/releases/download/v1.0.0/InputSplice.exe) from [GitHub Releases](https://github.com/rihadebilov/InputSplice/releases).
+
+Run the EXE as a regular user on Windows 10 or 11 with .NET Framework 4.8 and Windows Media Foundation. Windows N editions may need the Media Feature Pack. No installer, OBS, or external encoder is required.
+
+1. Choose a monitor, 30, 60, or 120 FPS, and a local output folder. The default is `Videos\InputSplice`.
+2. Choose a movement rate from 10 to 240 Hz or turn movement logging off. Clicks, wheel events, and keys are independent of this setting.
+3. Click **Start Recording** or press **Ctrl + Shift + F9**. You can change the shortcut to Ctrl + Shift with any key from F1 through F12.
+4. Switch to the application you want to record. The red timer stays visible when InputSplice is minimized.
+5. Click the timer, use the shortcut again, or click **Stop Recording**. Wait for **Saved** before opening the files.
+
+## Session files
+
+Each session gets a unique timestamped folder. The application writes events as they arrive and closes the files on stop.
+
+| File | Contents |
+| --- | --- |
+| `recording.mp4` | H.264 video of the selected monitor, including the pointer and recording indicator |
+| `events.json` | Ordered array of keyboard, button, movement, and wheel events |
+| `events.csv` | Same events in a table, with empty cells for unavailable values |
+| `metadata.json` | Monitor bounds, video dimensions, FPS, duration, event count, clock frequency, capture timing, and repeated frame count |
+
+Example of a left click on a monitor whose desktop origin is (-1920, 0).
+
+```json
+[
+  {"id":1,"timestamp_ms":1250,"timestamp_s":1.250,"delta_ms":1250,"type":"button","key":"left","state":"down","x":420,"y":300,"desktop_x":-1500,"desktop_y":300,"scroll_delta":null,"hold_ms":null,"vk":null,"scan_code":null,"extended":null},
+  {"id":2,"timestamp_ms":1330,"timestamp_s":1.330,"delta_ms":80,"type":"button","key":"left","state":"up","x":420,"y":300,"desktop_x":-1500,"desktop_y":300,"scroll_delta":null,"hold_ms":80,"vk":null,"scan_code":null,"extended":null}
+]
+```
+
+```csv
+id,timestamp_ms,timestamp_s,delta_ms,type,key,state,x,y,desktop_x,desktop_y,scroll_delta,hold_ms,vk,scan_code,extended
+1,1250,1.250,1250,button,left,down,420,300,-1500,300,,,,,
+2,1330,1.330,80,button,left,up,420,300,-1500,300,,80,,,
+```
+
+Keyboard events include the Windows virtual key, scan code, and extended-key flag. Repeated key-down events keep the original press time. A release has a hold duration when its press was observed. Mouse buttons are `left`, `right`, `middle`, `x1`, and `x2`. Wheel deltas are signed Windows units, typically 120 per notch. Horizontal wheel events use `scroll_horizontal`.
+
+## Timing and coordinates
+
+The video timeline and input hooks share a monotonic Windows performance counter through `Stopwatch`. The first video presentation timestamp is zero. Event timestamps measure callback arrival since recording started. Milliseconds are truncated and seconds derive from that value. The first delta is measured from zero. Use the event ID to order events with identical timestamps.
+
+The clock frequency describes counter resolution. Windows scheduling, input delivery, capture, and encoding affect actual timing. The first captured image can arrive after time zero. Late frames repeat the previous image to preserve the timeline. Metadata reports the first and last capture times, maximum capture duration, and repeat count.
+
+Coordinates use physical pixels with per-monitor DPI awareness. Desktop coordinates start at the primary monitor's top left. Video coordinates subtract the selected monitor's desktop origin. Both axes increase right and down. Events outside the video retain their coordinates, including negative values. An odd width or height loses one pixel at the right or bottom edge for H.264.
+
+## Using a recording with an AI model
+
+Review the files for sensitive information before sharing. Provide the MP4, metadata, and one event log. Ask the model to identify the UI element under each click and compare the frames before and after it. At 30 FPS, a click at 1.250 seconds falls near zero-based frame 37. Check neighboring frames for the visual response. Use the video dimensions to exclude off-monitor clicks.
+
+## Privacy and limitations
+
+Recording starts only on an explicit action. The keyboard and mouse hooks run during the session. The application stores the shortcut locally and writes recordings to the selected folder. It has no telemetry or upload service. Choose a folder outside cloud sync if recordings must stay on this device.
+
+- Input covers the interactive desktop, including other applications and monitors. The MP4 contains only the chosen monitor.
+- Protected video, secure desktops, and some exclusive fullscreen applications may appear blank. Restart InputSplice after changing display topology.
+- High resolutions and 120 FPS depend on capture and encoder throughput. Check `repeated_frames` when reviewing fast actions.
+- A bounded queue separates input from disk writes. If the queue fills or writing fails, the session stops with an error. A crash or power loss can leave incomplete files.
+
+## Build and test
+
+Dependencies are the Windows .NET Framework 4.8 compiler, WinForms, System.Web.Extensions, GDI, and Media Foundation. The build uses Windows PowerShell or PowerShell 7 and requires no package downloads.
+
+```powershell
+git clone https://github.com/rihadebilov/InputSplice.git
+cd InputSplice
+.\build.ps1
+.\build\InputSplice.exe
+```
+
+Run `.\build.ps1 -Test` in an interactive desktop session. The tests check mouse message decoding, event timing, coordinate conversion, JSON and CSV, and MP4 creation at all three rates. The integration test briefly records the primary display and sends F24 down and up. Test recordings stay under `build\test-output`. Close sensitive windows before running it.
+
+## License
+
+[MIT](LICENSE)
