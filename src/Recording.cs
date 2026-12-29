@@ -90,7 +90,7 @@ namespace InputSplice
         void Metadata(Video video, long count)
         {
             var metadata = new {
-                application = "InputSplice", version = "1.0.0", start_utc = startUtc.ToString("o"),
+                application = "InputSplice", version = "1.0.1", start_utc = startUtc.ToString("o"),
                 monitor = new { device = display, left = bounds.X, top = bounds.Y, width = bounds.Width, height = bounds.Height },
                 video = new { width = video.Width, height = video.Height, fps, frames = video.Frames, repeated_frames = video.Repeated,
                     first_capture_ms = Milliseconds(video.FirstCapture), last_capture_ms = Milliseconds(video.LastCapture),
@@ -100,7 +100,7 @@ namespace InputSplice
                 timing = new {
                     clock = "Windows performance counter via Stopwatch", frequency_hz = Stopwatch.Frequency,
                     origin = "Recording start. Video PTS 0 and event time 0 share this origin.",
-                    event_time = "Hook callback arrival, truncated to whole milliseconds. timestamp_s = timestamp_ms / 1000.",
+                    event_time = "Hook callback arrival. Timestamps, deltas and holds are rounded from ticks to 0.001 ms. timestamp_s = timestamp_ms / 1000. Precision does not guarantee accuracy.",
                     frame_time = "Frame index / fps in seconds. Late frames reuse the previous image. Capture completion can lag PTS.",
                     units = "ms except timestamp_s and frequency_hz"
                 }

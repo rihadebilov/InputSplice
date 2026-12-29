@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Runtime.InteropServices;
@@ -38,26 +39,41 @@ namespace InputSplice
         {
             var bounds = new Rectangle(-1920, 120, 1920, 1080);
             long ms = Stopwatch.Frequency / 1000;
+            long down = (long)Math.Round(Stopwatch.Frequency * 0.0201234m);
+            long up = (long)Math.Round(Stopwatch.Frequency * 0.1207896m);
             using (var log = new EventLog(root, bounds, 20))
             {
                 log.Append(new InputEvent { type = "move", desktop_x = -1920, desktop_y = 120 }, 0);
                 log.Append(new InputEvent { type = "move", desktop_x = -1900, desktop_y = 160 }, 10 * ms);
-                log.Append(new InputEvent { type = "button", key = "x2", state = "down", desktop_x = -1900, desktop_y = 119 }, 20 * ms);
-                log.Append(new InputEvent { type = "button", key = "x2", state = "up", desktop_x = -1900, desktop_y = 119 }, 120 * ms);
+                log.Append(new InputEvent { type = "button", key = "x2", state = "down", desktop_x = -1900, desktop_y = 119 }, down);
+                log.Append(new InputEvent { type = "button", key = "x2", state = "up", desktop_x = -1900, desktop_y = 119 }, up);
                 log.Append(new InputEvent { type = "scroll_horizontal", scroll_delta = -120 }, 130 * ms);
                 log.Append(new InputEvent { type = "key", key = "A", state = "down" }, 140 * ms);
                 log.Append(new InputEvent { type = "key", key = "A", state = "down" }, 150 * ms);
                 log.Append(new InputEvent { type = "key", key = "A", state = "up" }, 200 * ms);
                 log.Append(new InputEvent { type = "key", key = "B", state = "up" }, 210 * ms);
             }
-            var events = new JavaScriptSerializer().Deserialize<InputEvent[]>(File.ReadAllText(Path.Combine(root, "events.json")));
+            string json = File.ReadAllText(Path.Combine(root, "events.json"));
+            var events = new JavaScriptSerializer().Deserialize<InputEvent[]>(json);
+            Assert(json.Contains("\"timestamp_ms\":120.790") && json.Contains("\"timestamp_s\":0.120790"), "JSON precision");
             Assert(events.Length == 8 && events[7].id == 8, "Event order or sampling");
             Assert(events[1].x == 20 && events[1].y == -1 && events[0].x == 0, "Monitor coordinates");
-            Assert(events[2].hold_ms == 100 && events[2].delta_ms == 100 && events[2].timestamp_s == 0.120m, "Click timing");
+            Assert(events[1].timestamp_ms == 20.123m && events[1].delta_ms == 20.123m, "Press timing");
+            Assert(events[2].timestamp_ms == 120.790m && events[2].timestamp_s == 0.120790m, "Release timestamp");
+            Assert(events[2].hold_ms == 100.666m && events[2].delta_ms == 100.666m, "Raw tick differences");
             Assert(events[3].scroll_delta == -120 && events[6].hold_ms == 60 && events[7].hold_ms == null, "Scroll or key timing");
             var rows = File.ReadAllLines(Path.Combine(root, "events.csv"));
             Assert(rows.Length == 9 && rows.All(s => s.Split(',').Length == 16), "CSV fields");
-            Console.WriteLine("PASS JSON, CSV, timing, repeat, sampling, negative monitor origin");
+            for (int i = 0; i < events.Length; i++)
+            {
+                var e = events[i];
+                var fields = rows[i + 1].Split(',');
+                Assert(fields[1] == e.timestamp_ms.ToString("F3", CultureInfo.InvariantCulture) &&
+                       fields[2] == e.timestamp_s.ToString("F6", CultureInfo.InvariantCulture) &&
+                       fields[3] == e.delta_ms.ToString("F3", CultureInfo.InvariantCulture) &&
+                       fields[12] == string.Format(CultureInfo.InvariantCulture, "{0:F3}", e.hold_ms), "JSON/CSV timing");
+            }
+            Console.WriteLine("PASS JSON, CSV, fractional timing, repeat, sampling, negative monitor origin");
         }
 
         [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, int flags, IntPtr extra);
@@ -95,7 +111,13 @@ namespace InputSplice
             string root = Path.Combine(args[0], Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             MouseTest();
-            LogTest(root);
+            var culture = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+                LogTest(root);
+            }
+            finally { Thread.CurrentThread.CurrentCulture = culture; }
             SessionTest(root);
             foreach (int fps in new[] { 30, 60, 120 })
             {

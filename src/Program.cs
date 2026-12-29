@@ -4,8 +4,8 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("InputSplice")]
 [assembly: System.Reflection.AssemblyProduct("InputSplice")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.1.0")]
 
 namespace InputSplice
 {

@@ -14,11 +14,11 @@ namespace InputSplice
 {
     sealed class InputEvent
     {
-        public long id, timestamp_ms, delta_ms;
-        public decimal timestamp_s;
+        public long id;
+        public decimal timestamp_ms, timestamp_s, delta_ms;
         public string type, key, state;
         public int? x, y, desktop_x, desktop_y, scroll_delta, vk, scan_code;
-        public long? hold_ms;
+        public decimal? hold_ms;
         public bool? extended;
     }
 
@@ -30,7 +30,7 @@ namespace InputSplice
         readonly Dictionary<string, long> pressed = new Dictionary<string, long>();
         readonly Rectangle bounds;
         readonly int movementHz;
-        long previous, lastMove = -1;
+        long previousTicks, lastMove = -1;
         public long Count { get; private set; }
 
         public EventLog(string directory, Rectangle bounds, int movementHz)
@@ -47,6 +47,11 @@ namespace InputSplice
             catch { json.Dispose(); if (csv != null) csv.Dispose(); throw; }
         }
 
+        static decimal Milliseconds(long ticks)
+        {
+            return Math.Round(ticks * 1000000m / Stopwatch.Frequency) * 0.001m;
+        }
+
         public void Append(InputEvent e, long ticks)
         {
             if (e.type == "move")
@@ -54,10 +59,10 @@ namespace InputSplice
                 if (movementHz == 0 || (lastMove >= 0 && (ticks - lastMove) * movementHz < Stopwatch.Frequency)) return;
                 lastMove = ticks;
             }
-            e.timestamp_ms = ticks * 1000 / Stopwatch.Frequency;
-            e.timestamp_s = e.timestamp_ms / 1000m;
-            e.delta_ms = e.timestamp_ms - previous;
-            previous = e.timestamp_ms;
+            e.timestamp_ms = Milliseconds(ticks);
+            e.timestamp_s = e.timestamp_ms * 0.001m;
+            e.delta_ms = Milliseconds(ticks - previousTicks);
+            previousTicks = ticks;
             if (e.desktop_x.HasValue)
             {
                 e.x = e.desktop_x - bounds.X;
@@ -73,7 +78,7 @@ namespace InputSplice
                 }
                 else if (pressed.TryGetValue(identity, out start))
                 {
-                    e.hold_ms = (ticks - start) * 1000 / Stopwatch.Frequency;
+                    e.hold_ms = Milliseconds(ticks - start);
                     pressed.Remove(identity);
                 }
             }
@@ -81,7 +86,7 @@ namespace InputSplice
             e.id = ++Count;
             json.Write("  " + serializer.Serialize(e));
             csv.WriteLine(string.Format(CultureInfo.InvariantCulture,
-                "{0},{1},{2:0.000},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15}",
+                "{0},{1:0.000},{2:0.000000},{3:0.000},{4},{5},{6},{7},{8},{9},{10},{11},{12:0.000},{13},{14},{15}",
                 e.id, e.timestamp_ms, e.timestamp_s, e.delta_ms, e.type, e.key, e.state,
                 e.x, e.y, e.desktop_x, e.desktop_y, e.scroll_delta, e.hold_ms, e.vk, e.scan_code, e.extended));
         }
