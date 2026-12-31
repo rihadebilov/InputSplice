@@ -97,7 +97,8 @@ namespace InputSplice
                 {
                     CheckDisplay();
                     if (stop.WaitOne(0)) throw new OperationCanceledException();
-                    input = new Input(new EventLog(DirectoryPath, bounds), Clock, Fail, stop, gate, movementHz, recordKeyboard);
+                    var log = new EventLog(DirectoryPath, bounds, new Size(video.Width, video.Height), fps);
+                    input = new Input(log, Clock, Fail, stop, gate, movementHz, recordKeyboard);
                     using (input)
                     {
                         startUtc = DateTime.UtcNow;
@@ -119,7 +120,7 @@ namespace InputSplice
                 {
                     try
                     {
-                        foreach (string file in new[] { "recording.mp4", "events.json", "events.csv" })
+                        foreach (string file in new[] { "recording.mp4", "events.json", "events.csv", "events.ai.txt" })
                             File.Delete(Path.Combine(DirectoryPath, file));
                         Directory.Delete(DirectoryPath);
                     }

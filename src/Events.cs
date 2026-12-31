@@ -22,7 +22,6 @@ namespace InputSplice
         public bool? extended;
     }
 
-    // Sample on the mouse thread, before allocating an event or taking up queue space.
     sealed class MouseSampler
     {
         readonly int hz;
@@ -43,13 +42,14 @@ namespace InputSplice
     {
         const string Header = "id,timestamp_ms,timestamp_s,delta_ms,type,key,state,x,y,desktop_x,desktop_y,scroll_delta,hold_ms,vk,scan_code,extended";
         readonly StreamWriter json, csv;
+        readonly AiLog ai;
         readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
         readonly Dictionary<string, long> pressed = new Dictionary<string, long>();
         readonly Rectangle bounds;
         long previousTicks;
         public long Count { get; private set; }
 
-        public EventLog(string directory, Rectangle bounds)
+        public EventLog(string directory, Rectangle bounds, Size video, int fps)
         {
             this.bounds = bounds;
             json = new StreamWriter(Path.Combine(directory, "events.json"));
@@ -58,6 +58,7 @@ namespace InputSplice
                 csv = new StreamWriter(Path.Combine(directory, "events.csv"));
                 csv.WriteLine(Header);
                 json.WriteLine("[");
+                ai = new AiLog(directory, bounds, video, fps);
             }
             catch { json.Dispose(); if (csv != null) csv.Dispose(); throw; }
         }
@@ -95,14 +96,17 @@ namespace InputSplice
             if (Count > 0) json.WriteLine(",");
             e.id = ++Count;
             json.Write("  " + serializer.Serialize(e));
+            string key = e.key != null && e.key.Contains(",") ? "\"" + e.key + "\"" : e.key;
             csv.WriteLine(string.Format(CultureInfo.InvariantCulture,
                 "{0},{1:0.000},{2:0.000000},{3:0.000},{4},{5},{6},{7},{8},{9},{10},{11},{12:0.000},{13},{14},{15}",
-                e.id, e.timestamp_ms, e.timestamp_s, e.delta_ms, e.type, e.key, e.state,
+                e.id, e.timestamp_ms, e.timestamp_s, e.delta_ms, e.type, key, e.state,
                 e.x, e.y, e.desktop_x, e.desktop_y, e.scroll_delta, e.hold_ms, e.vk, e.scan_code, e.extended));
+            ai.Append(e);
         }
 
         public void Dispose()
         {
+            using (ai)
             using (csv)
             using (json) json.WriteLine("\n]");
         }

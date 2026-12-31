@@ -47,16 +47,16 @@ namespace InputSplice
             long ms = Stopwatch.Frequency / 1000;
             long down = (long)Math.Round(Stopwatch.Frequency * 0.0201234m);
             long up = (long)Math.Round(Stopwatch.Frequency * 0.1207896m);
-            using (var log = new EventLog(root, bounds))
+            using (var log = new EventLog(root, bounds, bounds.Size, 30))
             {
                 log.Append(new InputEvent { type = "move", desktop_x = -1920, desktop_y = 120 }, 0);
                 log.Append(new InputEvent { type = "button", key = "x2", state = "down", desktop_x = -1900, desktop_y = 119 }, down);
                 log.Append(new InputEvent { type = "button", key = "x2", state = "up", desktop_x = -1900, desktop_y = 119 }, up);
-                log.Append(new InputEvent { type = "scroll_horizontal", scroll_delta = -120 }, 130 * ms);
-                log.Append(new InputEvent { type = "key", key = "A", state = "down" }, 140 * ms);
-                log.Append(new InputEvent { type = "key", key = "A", state = "down" }, 150 * ms);
-                log.Append(new InputEvent { type = "key", key = "A", state = "up" }, 200 * ms);
-                log.Append(new InputEvent { type = "key", key = "B", state = "up" }, 210 * ms);
+                log.Append(Input.MouseEvent(0x20e, -120, -1920, 120), 130 * ms);
+                log.Append(new InputEvent { type = "key", key = "Return", state = "down", vk = 13, scan_code = 28, extended = false }, 140 * ms);
+                log.Append(new InputEvent { type = "key", key = "Return", state = "down", vk = 13, scan_code = 28, extended = false }, 150 * ms);
+                log.Append(new InputEvent { type = "key", key = "Return", state = "up", vk = 13, scan_code = 28, extended = false }, 200 * ms);
+                log.Append(new InputEvent { type = "key", key = "Return", state = "up", vk = 13, scan_code = 28, extended = true }, 210 * ms);
             }
             string json = File.ReadAllText(Path.Combine(root, "events.json"));
             var events = new JavaScriptSerializer().Deserialize<InputEvent[]>(json);
@@ -67,6 +67,13 @@ namespace InputSplice
             Assert(events[2].timestamp_ms == 120.790m && events[2].timestamp_s == 0.120790m, "Release timestamp");
             Assert(events[2].hold_ms == 100.666m && events[2].delta_ms == 100.666m, "Raw tick differences");
             Assert(events[3].scroll_delta == -120 && events[6].hold_ms == 60 && events[7].hold_ms == null, "Scroll or key timing");
+            var ai = File.ReadAllLines(Path.Combine(root, "events.ai.txt"));
+            int first = Array.IndexOf(ai, "Events") + 1;
+            Assert(first > 0 && ai[0].Contains("1920x1080 | 30 FPS | origin -1920 120"), "AI header");
+            Assert(ai[first] == "0 x0 y0" && ai[first + 2] == "0.12079 button x2 up x20 y-1 hold100.666ms dt-"
+                && ai[first + 3] == "0.13 hscroll x0 y0 -120", "AI mouse and delta");
+            Assert(ai[first + 6] == "0.2 key Return up hold60ms" && ai[first + 7] == "0.21 key Return.2 up"
+                && ai.Contains("Return Return 13 28 False") && ai.Contains("Return.2 Return 13 28 True"), "AI key map");
             var rows = File.ReadAllLines(Path.Combine(root, "events.csv"));
             Assert(rows.Length == 9 && rows.All(s => s.Split(',').Length == 16), "CSV fields");
             for (int i = 0; i < events.Length; i++)
@@ -78,7 +85,7 @@ namespace InputSplice
                        fields[3] == e.delta_ms.ToString("F3", CultureInfo.InvariantCulture) &&
                        fields[12] == string.Format(CultureInfo.InvariantCulture, "{0:F3}", e.hold_ms), "JSON/CSV timing");
             }
-            Console.WriteLine("PASS JSON, CSV, fractional timing, repeat, negative monitor origin");
+            Console.WriteLine("PASS JSON, CSV, AI, fractional timing, repeat, negative monitor origin");
         }
 
         static void SettingsTest(string root)
@@ -223,7 +230,7 @@ namespace InputSplice
             recording.Stop();
             Assert(done.WaitOne(15000) && error == null, "Session end: " + error);
             var files = Directory.GetFiles(recording.DirectoryPath);
-            Assert(files.Length == 4, "Session outputs");
+            Assert(files.Length == 5 && File.Exists(Path.Combine(recording.DirectoryPath, "events.ai.txt")), "Session outputs");
             foreach (var path in files)
                 using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
             var events = new JavaScriptSerializer().Deserialize<InputEvent[]>(File.ReadAllText(Path.Combine(recording.DirectoryPath, "events.json")));

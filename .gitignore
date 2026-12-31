@@ -20,6 +20,7 @@
 *.mp4
 *.csv
 events.json
+events.ai.txt
 metadata.json
 credentials*
 Thumbs.db

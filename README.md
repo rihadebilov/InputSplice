@@ -25,6 +25,7 @@ Each session gets a unique timestamped folder. The application writes events as 
 | `recording.mp4` | H.264 video of the selected monitor, including the pointer and recording indicator |
 | `events.json` | Ordered array of keyboard, button, movement, and wheel events |
 | `events.csv` | Same events in a table, with empty cells for unavailable values |
+| `events.ai.txt` | Compact text with video dimensions, FPS, monitor origin, ordered events and a keyboard code table when needed |
 | `metadata.json` | Monitor bounds, video dimensions, FPS, duration, event count, timing, repeated frames, `record_keyboard` and `stopped_for_low_space` |
 
 Example of a left click on a monitor whose desktop origin is (-1920, 0).
@@ -54,7 +55,9 @@ Coordinates use physical pixels with per-monitor DPI awareness. Desktop coordina
 
 ## Using a recording with an AI model
 
-Review the files for sensitive information before sharing. Provide the MP4, metadata, and one event log. Ask the model to identify the UI element under each click and compare the frames before and after it. At 30 FPS, a click at 1.250123 seconds falls near zero-based frame 37. Check neighboring frames for the visual response. Use the video dimensions to exclude off-monitor clicks.
+Review the files for sensitive information before sharing. Send `recording.mp4` and `events.ai.txt`. Ask the model to compare the frames before and after each click. At 30 FPS, a click at 1.250123 seconds falls near zero-based frame 37. Use the video dimensions to exclude off-monitor clicks.
+
+Each event line starts with the time in seconds. Row order gives the ID starting at 1. A pair of coordinates alone is a move. Release events include the measured hold time when known. For the exact delta, subtract the previous timestamp (initially zero), then apply a trailing `dt+` or `dt-` if present. These add or subtract one microsecond to preserve independent rounding. The key map distinguishes keys sharing a name. Omitted values are null.
 
 ## Privacy and limitations
 
