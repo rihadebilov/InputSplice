@@ -168,8 +168,9 @@ namespace InputSplice
             finally { Release(sample); }
         }
 
-        public void Run(Stopwatch clock, ManualResetEvent stop)
+        public void Run(Stopwatch clock, ManualResetEvent stop, object gate, Action checkSpace)
         {
+            long nextCheck = 2 * Stopwatch.Frequency;
             while (true)
             {
                 long target = Frames * Stopwatch.Frequency / fps;
@@ -177,14 +178,15 @@ namespace InputSplice
                 if (stop.WaitOne(0))
                 {
                     long end = clock.ElapsedTicks;
-                    if (target >= end && Frames > 0) break;
-                    if (Frames == 0)
-                    {
-                        Capture();
-                        FirstCapture = LastCapture = end;
-                    }
-                    else Repeated++;
+                    if (Frames == 0 || target >= end) break;
+                    Repeated++;
                     WriteFrame(Math.Max(1, Math.Min((Frames + 1) * 10000000 / fps, end * 10000000 / Stopwatch.Frequency)));
+                    continue;
+                }
+                if (now >= nextCheck)
+                {
+                    checkSpace();
+                    nextCheck = clock.ElapsedTicks + 2 * Stopwatch.Frequency;
                     continue;
                 }
                 if (now < target)
@@ -197,8 +199,13 @@ namespace InputSplice
                 if (Frames > 0 && now >= (Frames + 1) * Stopwatch.Frequency / fps) Repeated++;
                 else
                 {
-                    Capture();
-                    LastCapture = clock.ElapsedTicks;
+                    // Stop and capture share the same gate. Encoding stays outside the lock.
+                    lock (gate)
+                    {
+                        if (stop.WaitOne(0)) continue;
+                        Capture();
+                        LastCapture = clock.ElapsedTicks;
+                    }
                     if (Frames == 0) FirstCapture = LastCapture;
                     MaxCaptureTicks = Math.Max(MaxCaptureTicks, LastCapture - now);
                 }
@@ -212,7 +219,7 @@ namespace InputSplice
             if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
             if (dc != IntPtr.Zero) DeleteDC(dc);
             if (screen != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screen);
-            int result = writing ? Method<Call>(writer, 11)(writer) : 0;
+            int result = writing && Frames > 0 ? Method<Call>(writer, 11)(writer) : 0;
             Release(writer);
             if (started) MFShutdown();
             Check(result);

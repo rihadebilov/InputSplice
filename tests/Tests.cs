@@ -32,7 +32,13 @@ namespace InputSplice
             Assert(Input.MouseEvent(0x20a, -120, 0, 0).scroll_delta == -120, "Vertical wheel");
             Assert(Input.MouseEvent(0x20e, 120, 0, 0).type == "scroll_horizontal", "Horizontal wheel");
             Assert(Input.MouseEvent(0x200, 0, 0, 0).type == "move", "Movement");
-            Console.WriteLine("PASS mouse buttons, wheels, movement");
+            var off = new MouseSampler(0);
+            Assert(!off.Accept(0x200, 0) && !off.Accept(0x200, Stopwatch.Frequency), "Disabled movement");
+            Assert(off.Accept(0x201, 0) && off.Accept(0x20a, 0), "Clicks and wheels when movement disabled");
+            var sampler = new MouseSampler(20);
+            Assert(sampler.Accept(0x200, 0) && !sampler.Accept(0x200, Stopwatch.Frequency / 100)
+                && sampler.Accept(0x201, 0) && sampler.Accept(0x200, (Stopwatch.Frequency + 19) / 20), "Movement rate");
+            Console.WriteLine("PASS mouse buttons, wheels, pre-queue sampling");
         }
 
         static void LogTest(string root)
@@ -41,10 +47,9 @@ namespace InputSplice
             long ms = Stopwatch.Frequency / 1000;
             long down = (long)Math.Round(Stopwatch.Frequency * 0.0201234m);
             long up = (long)Math.Round(Stopwatch.Frequency * 0.1207896m);
-            using (var log = new EventLog(root, bounds, 20))
+            using (var log = new EventLog(root, bounds))
             {
                 log.Append(new InputEvent { type = "move", desktop_x = -1920, desktop_y = 120 }, 0);
-                log.Append(new InputEvent { type = "move", desktop_x = -1900, desktop_y = 160 }, 10 * ms);
                 log.Append(new InputEvent { type = "button", key = "x2", state = "down", desktop_x = -1900, desktop_y = 119 }, down);
                 log.Append(new InputEvent { type = "button", key = "x2", state = "up", desktop_x = -1900, desktop_y = 119 }, up);
                 log.Append(new InputEvent { type = "scroll_horizontal", scroll_delta = -120 }, 130 * ms);
@@ -56,7 +61,7 @@ namespace InputSplice
             string json = File.ReadAllText(Path.Combine(root, "events.json"));
             var events = new JavaScriptSerializer().Deserialize<InputEvent[]>(json);
             Assert(json.Contains("\"timestamp_ms\":120.790") && json.Contains("\"timestamp_s\":0.120790"), "JSON precision");
-            Assert(events.Length == 8 && events[7].id == 8, "Event order or sampling");
+            Assert(events.Length == 8 && events[7].id == 8, "Event order");
             Assert(events[1].x == 20 && events[1].y == -1 && events[0].x == 0, "Monitor coordinates");
             Assert(events[1].timestamp_ms == 20.123m && events[1].delta_ms == 20.123m, "Press timing");
             Assert(events[2].timestamp_ms == 120.790m && events[2].timestamp_s == 0.120790m, "Release timestamp");
@@ -73,18 +78,111 @@ namespace InputSplice
                        fields[3] == e.delta_ms.ToString("F3", CultureInfo.InvariantCulture) &&
                        fields[12] == string.Format(CultureInfo.InvariantCulture, "{0:F3}", e.hold_ms), "JSON/CSV timing");
             }
-            Console.WriteLine("PASS JSON, CSV, fractional timing, repeat, sampling, negative monitor origin");
+            Console.WriteLine("PASS JSON, CSV, fractional timing, repeat, negative monitor origin");
+        }
+
+        static void SettingsTest(string root)
+        {
+            string directory = Path.Combine(root, "preferences");
+            var defaults = Settings.Load(directory);
+            Assert(!defaults.RecordKeyboard && defaults.RecordMovement && defaults.HotkeyIndex == 8
+                && defaults.Fps == 30 && defaults.MovementHz == 30 && !defaults.HasLastRecording(), "Defaults");
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "hotkey.txt"), "5");
+            var saved = Settings.Load(directory);
+            Assert(saved.HotkeyIndex == 5, "Legacy shortcut");
+            saved.Folder = root;
+            saved.Monitor = "missing display";
+            saved.Fps = 60;
+            saved.RecordKeyboard = true;
+            saved.RecordMovement = false;
+            saved.MovementHz = 120;
+            saved.LastRecording = Path.Combine(root, "last session");
+            Directory.CreateDirectory(saved.LastRecording);
+            File.WriteAllText(Path.Combine(saved.LastRecording, "recording.mp4"), "");
+            Assert(!saved.HasLastRecording(), "Incomplete recording");
+            File.WriteAllText(Path.Combine(saved.LastRecording, "metadata.json"), "{}");
+            saved.Save(directory);
+            saved.HotkeyIndex = 11;
+            saved.Save(directory);
+            var loaded = Settings.Load(directory);
+            Assert(loaded.Folder == root && loaded.Monitor == saved.Monitor && loaded.Fps == 60
+                && loaded.MovementHz == 120 && loaded.HotkeyIndex == 11 && loaded.RecordKeyboard
+                && !loaded.RecordMovement && loaded.HasLastRecording(), "Settings round trip");
+            using (var form = new MainWindow(directory))
+            {
+                var choices = form.Controls.OfType<ComboBox>().ToArray();
+                var keys = form.Controls.OfType<CheckBox>().Single(c => c.Text == "Record keyboard");
+                Assert(keys.Checked && choices[0].Text.Contains("Primary") && choices[1].Text == "60"
+                    && choices[2].SelectedIndex == 11 && choices[3].Text == "120 Hz" && !choices[3].Enabled, "Restored form");
+                Assert(form.Controls.OfType<LinkLabel>().Single(c => c.Text == "Open last recording").Enabled, "Last link");
+                Assert(form.Controls.OfType<TextBox>().Single().Text == root, "Restored folder");
+                keys.Checked = false;
+                choices[1].SelectedIndex = 2;
+                choices[3].SelectedIndex = 1;
+                loaded = Settings.Load(directory);
+                Assert(!loaded.RecordKeyboard && loaded.Fps == 120 && loaded.MovementHz == 20
+                    && loaded.LastRecording == saved.LastRecording && loaded.HasLastRecording(), "Changed preferences retain last session");
+            }
+            File.Delete(Path.Combine(saved.LastRecording, "recording.mp4"));
+            Assert(!loaded.HasLastRecording(), "Moved recording");
+            File.WriteAllText(Path.Combine(directory, "settings.json"), "{broken");
+            Assert(!Settings.Load(directory).RecordKeyboard, "Damaged settings");
+            File.WriteAllText(Path.Combine(directory, "settings.json"), "{\"Fps\":-1,\"MovementHz\":-5,\"HotkeyIndex\":18}");
+            using (var form = new MainWindow(directory))
+            {
+                var choices = form.Controls.OfType<ComboBox>().ToArray();
+                Assert(choices[1].Text == "30" && choices[2].SelectedIndex == 8 && choices[3].Text == "30 Hz", "Fallback choices");
+                Assert(!form.Controls.OfType<LinkLabel>().Single(c => c.Text == "Open last recording").Enabled, "No last session");
+                foreach (Control child in form.Controls)
+                    Assert(form.ClientRectangle.Contains(child.Bounds), "Clipped control: " + child.Text);
+            }
+            var area = new Rectangle(-1920, -60, 1920, 1080);
+            Assert(Indicator.Constrain(area, new Size(184, 34), new Point(100, -90)) == new Point(-184, -60), "Drag limits");
+            Console.WriteLine("PASS preferences, migration, keyboard toggle, last recording, UI and indicator bounds");
+        }
+
+        static void StopTest(string root)
+        {
+            bool rejected = false;
+            try { Recording.CheckStartSpace(Recording.StartSpace - 1); }
+            catch (IOException) { rejected = true; }
+            Assert(rejected, "Low space at start");
+            Recording.CheckStartSpace(Recording.StartSpace);
+            var bounds = new Rectangle(0, 0, 640, 360);
+            using (var done = new ManualResetEvent(false))
+            {
+                Exception error = null;
+                var recording = new Recording(root, "test", bounds, 30, 0, false, () => { throw new Exception("Unexpected start"); },
+                    ex => { error = ex; done.Set(); });
+                recording.CheckRemainingSpace(Recording.StopSpace);
+                Assert(!recording.StoppedForSpace, "Enough space");
+                recording.CheckRemainingSpace(Recording.StopSpace - 1);
+                Assert(recording.StoppedForSpace, "Low space stop");
+                recording.Start();
+                Assert(done.WaitOne(5000) && error is OperationCanceledException && !Directory.Exists(recording.DirectoryPath),
+                    "Stopped before setup");
+                recording.Stop(); // A late UI stop can arrive after the video thread finishes.
+            }
+            using (var stop = new ManualResetEvent(true))
+            using (var video = new Video(Path.Combine(root, "cancelled.mp4"), bounds, 30))
+            {
+                video.Run(new Stopwatch(), stop, new object(), delegate { throw new Exception("Unexpected poll"); });
+                Assert(video.Frames == 0 && video.Repeated == 0, "No capture after stop");
+            }
+            File.Delete(Path.Combine(root, "cancelled.mp4"));
+            Console.WriteLine("PASS free-space bounds, early cancellation and zero frames after stop");
         }
 
         [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, int flags, IntPtr extra);
 
-        static void SessionTest(string root)
+        static void SessionTest(string root, bool keyboard)
         {
             var ready = new ManualResetEvent(false);
             var done = new ManualResetEvent(false);
             Exception error = null;
             var screen = Screen.PrimaryScreen;
-            var recording = new Recording(root, screen.DeviceName, screen.Bounds, 30, 0, () => ready.Set(),
+            var recording = new Recording(root, screen.DeviceName, screen.Bounds, 30, 0, keyboard, () => ready.Set(),
                 ex => { error = ex; done.Set(); });
             recording.Start();
             Assert(WaitHandle.WaitAny(new WaitHandle[] { ready, done }, 10000) == 0, "Session start: " + error);
@@ -100,17 +198,29 @@ namespace InputSplice
                 using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
             var events = new JavaScriptSerializer().Deserialize<InputEvent[]>(File.ReadAllText(Path.Combine(recording.DirectoryPath, "events.json")));
             var keys = events.Where(e => e.vk == 0x87).ToArray();
-            Assert(keys.Length == 2 && keys[0].state == "down" && keys[1].state == "up" && keys[1].hold_ms >= 50, "Keyboard hook");
+            if (keyboard)
+                Assert(keys.Length == 2 && keys[0].state == "down" && keys[1].state == "up" && keys[1].hold_ms >= 50, "Keyboard hook");
+            else Assert(!events.Any(e => e.type == "key"), "Keyboard disabled");
+            var metadata = new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string, object>>(
+                File.ReadAllText(Path.Combine(recording.DirectoryPath, "metadata.json")));
+            Assert((bool)metadata["record_keyboard"] == keyboard && (string)metadata["version"] == Program.Version, "Session metadata");
             Assert(!events.Any(e => e.type == "move"), "Disabled movement");
             Console.WriteLine("PASS live session, keyboard hook, files closed: " + recording.DirectoryPath);
         }
 
+        [STAThread]
         static void Main(string[] args)
         {
             Program.Dpi();
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            bool live = args.Length > 1 && args[1] == "live";
             string root = Path.Combine(args[0], Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
+            Console.WriteLine("Test output: " + root);
             MouseTest();
+            SettingsTest(root);
+            StopTest(root);
             var culture = Thread.CurrentThread.CurrentCulture;
             try
             {
@@ -118,7 +228,11 @@ namespace InputSplice
                 LogTest(root);
             }
             finally { Thread.CurrentThread.CurrentCulture = culture; }
-            SessionTest(root);
+            if (live)
+            {
+                SessionTest(root, false);
+                SessionTest(root, true);
+            }
             foreach (int fps in new[] { 30, 60, 120 })
             {
                 string path = Path.Combine(root, fps + ".mp4");
@@ -126,7 +240,7 @@ namespace InputSplice
                 {
                     for (int i = 0; i < fps; i++)
                     {
-                        video.Capture();
+                        if (live) video.Capture();
                         video.WriteFrame((i + 1L) * 10000000 / fps);
                     }
                 }

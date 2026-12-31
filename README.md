@@ -1,18 +1,20 @@
 # InputSplice
 
-InputSplice records one Windows monitor and a synchronized timeline of keyboard and mouse events. Use it to review UI tests, document a workflow, or give an AI model the actions behind a screen recording.
+InputSplice records one Windows monitor and a synchronized timeline of mouse events and optional keystrokes. Use it to review UI tests, document a workflow, or give an AI model the actions behind a screen recording.
 
 ## Download and run
 
-[Download InputSplice.exe for Windows x64](https://github.com/rihadebilov/InputSplice/releases/download/v1.0.1/InputSplice.exe) from [GitHub Releases](https://github.com/rihadebilov/InputSplice/releases).
+[Download the latest Windows x64 release](https://github.com/rihadebilov/InputSplice/releases/latest/download/InputSplice.exe) or [build from source](#build-and-test) for v1.0.2.
 
 Run the EXE as a regular user on Windows 10 or 11 with .NET Framework 4.8 and Windows Media Foundation. Windows N editions may need the Media Feature Pack. No installer, OBS, or external encoder is required.
 
 1. Choose a monitor, 30, 60, or 120 FPS, and a local output folder. The default is `Videos\InputSplice`.
-2. Choose a movement rate from 10 to 240 Hz or turn movement logging off. Clicks, wheel events, and keys are independent of this setting.
+2. Choose a mouse movement rate from 10 to 240 Hz or turn movement logging off. Clicks and wheel events are always logged. **Record keyboard** is off by default. Enabling it records keys across all apps and monitors, including keys typed into password fields.
 3. Click **Start Recording** or press **Ctrl + Shift + F9**. You can change the shortcut to Ctrl + Shift with any key from F1 through F12.
-4. Switch to the application you want to record. The red timer stays visible when InputSplice is minimized.
-5. Click the timer, use the shortcut again, or click **Stop Recording**. Wait for **Saved** before opening the files.
+4. Switch to the application you want to record. The red timer stays visible when InputSplice is minimized. Drag it to move it within the selected monitor. It shows **REC + KEYS** when keyboard recording is enabled.
+5. Click the timer, use the shortcut again, or click **Stop Recording**. Stopping before the first frame cancels the session. After **Saved**, select **Open last recording** to go directly to that session's folder. **Open folder** opens the output folder.
+
+InputSplice remembers the monitor, FPS, shortcut, keyboard and mouse choices, movement rate, output folder and last successful recording on this PC. If the saved monitor is unavailable at launch, check the primary monitor selection before starting.
 
 ## Session files
 
@@ -23,7 +25,7 @@ Each session gets a unique timestamped folder. The application writes events as 
 | `recording.mp4` | H.264 video of the selected monitor, including the pointer and recording indicator |
 | `events.json` | Ordered array of keyboard, button, movement, and wheel events |
 | `events.csv` | Same events in a table, with empty cells for unavailable values |
-| `metadata.json` | Monitor bounds, video dimensions, FPS, duration, event count, clock frequency, capture timing, and repeated frame count |
+| `metadata.json` | Monitor bounds, video dimensions, FPS, duration, event count, timing, repeated frames, `record_keyboard` and `stopped_for_low_space` |
 
 Example of a left click on a monitor whose desktop origin is (-1920, 0).
 
@@ -56,10 +58,13 @@ Review the files for sensitive information before sharing. Provide the MP4, meta
 
 ## Privacy and limitations
 
-Recording starts only on an explicit action. The keyboard and mouse hooks run during the session. The application stores the shortcut locally and writes recordings to the selected folder. It has no telemetry or upload service. Choose a folder outside cloud sync if recordings must stay on this device.
+Recording starts only on an explicit action. With **Record keyboard** off, InputSplice skips the keyboard hook. The start/stop shortcut still works. Your choice persists across restarts. Text visible on the recorded screen can still appear in the MP4.
+
+Preferences are saved in `%LOCALAPPDATA%\InputSplice\settings.json`. The app reads the previous shortcut from `hotkey.txt` on upgrade. It has no telemetry or upload service. Choose a folder outside cloud sync if recordings must stay on this device.
 
 - Input covers the interactive desktop, including other applications and monitors. The MP4 contains only the chosen monitor.
-- Protected video, secure desktops, and some exclusive fullscreen applications may appear blank. Restart InputSplice after changing display topology.
+- Protected video, secure desktops, and some exclusive fullscreen applications may appear blank. Reopen the monitor list after connecting or disconnecting a display.
+- Recording requires at least 256 MiB free to start. InputSplice checks about every two seconds and stops to save if free space falls below 128 MiB. Other writes can still exhaust the drive before saving finishes.
 - High resolutions and 120 FPS depend on capture and encoder throughput. Check `repeated_frames` when reviewing fast actions.
 - A bounded queue separates input from disk writes. If the queue fills or writing fails, the session stops with an error. A crash or power loss can leave incomplete files.
 
@@ -74,7 +79,9 @@ cd InputSplice
 .\build\InputSplice.exe
 ```
 
-Run `.\build.ps1 -Test` in an interactive desktop session. The tests check mouse message decoding, fractional timing, coordinate conversion, JSON and CSV, and MP4 creation at all three rates. The integration test briefly records the primary display and sends F24 down and up. Test recordings stay under `build\test-output`. Close sensitive windows before running it.
+Run `.\build.ps1 -Offline` to check preferences, UI state, early cancellation, disk limits, mouse filtering, timing, coordinates, JSON/CSV output and MP4 encoding at all three rates without recording the desktop or listening to input.
+
+Run `.\build.ps1 -Test` in an interactive desktop session for live capture tests. They briefly record the primary display with keyboard recording off and on and send F24 down and up. Close sensitive windows first. Test files stay under `build\test-output`.
 
 ## License
 

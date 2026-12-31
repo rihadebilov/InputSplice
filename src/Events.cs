@@ -22,6 +22,23 @@ namespace InputSplice
         public bool? extended;
     }
 
+    // Sample on the mouse thread, before allocating an event or taking up queue space.
+    sealed class MouseSampler
+    {
+        readonly int hz;
+        long lastMove = -1;
+
+        public MouseSampler(int hz) { this.hz = hz; }
+
+        public bool Accept(int message, long ticks)
+        {
+            if (message != 0x200) return true;
+            if (hz == 0 || (lastMove >= 0 && (ticks - lastMove) * hz < Stopwatch.Frequency)) return false;
+            lastMove = ticks;
+            return true;
+        }
+    }
+
     sealed class EventLog : IDisposable
     {
         const string Header = "id,timestamp_ms,timestamp_s,delta_ms,type,key,state,x,y,desktop_x,desktop_y,scroll_delta,hold_ms,vk,scan_code,extended";
@@ -29,14 +46,12 @@ namespace InputSplice
         readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
         readonly Dictionary<string, long> pressed = new Dictionary<string, long>();
         readonly Rectangle bounds;
-        readonly int movementHz;
-        long previousTicks, lastMove = -1;
+        long previousTicks;
         public long Count { get; private set; }
 
-        public EventLog(string directory, Rectangle bounds, int movementHz)
+        public EventLog(string directory, Rectangle bounds)
         {
             this.bounds = bounds;
-            this.movementHz = movementHz;
             json = new StreamWriter(Path.Combine(directory, "events.json"));
             try
             {
@@ -54,11 +69,6 @@ namespace InputSplice
 
         public void Append(InputEvent e, long ticks)
         {
-            if (e.type == "move")
-            {
-                if (movementHz == 0 || (lastMove >= 0 && (ticks - lastMove) * movementHz < Stopwatch.Frequency)) return;
-                lastMove = ticks;
-            }
             e.timestamp_ms = Milliseconds(ticks);
             e.timestamp_s = e.timestamp_ms * 0.001m;
             e.delta_ms = Milliseconds(ticks - previousTicks);
@@ -120,6 +130,7 @@ namespace InputSplice
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
 
         readonly Hook keyboard, mouse;
+        readonly MouseSampler sampler;
         readonly Stopwatch clock;
         readonly Thread listener, consumer;
         readonly EventLog log;
@@ -132,14 +143,16 @@ namespace InputSplice
         Exception error;
         public long Count { get { return log.Count; } }
 
-        public Input(EventLog log, Stopwatch clock, Action<Exception> failed, ManualResetEvent stop, object gate)
+        public Input(EventLog log, Stopwatch clock, Action<Exception> failed, ManualResetEvent stop, object gate,
+            int movementHz, bool recordKeyboard)
         {
             this.log = log;
             this.clock = clock;
             this.failed = failed;
             this.stop = stop;
             this.gate = gate;
-            keyboard = Keyboard;
+            sampler = new MouseSampler(movementHz);
+            if (recordKeyboard) keyboard = Keyboard;
             mouse = Mouse;
             listener = new Thread(Listen) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
             consumer = new Thread(Consume) { IsBackground = true };
@@ -162,8 +175,11 @@ namespace InputSplice
                 PeekMessage(out msg, IntPtr.Zero, 0, 0, 0);
                 threadId = GetCurrentThreadId();
                 IntPtr module = GetModuleHandle(null);
-                key = SetWindowsHookEx(13, keyboard, module, 0);
-                if (key == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+                if (keyboard != null)
+                {
+                    key = SetWindowsHookEx(13, keyboard, module, 0);
+                    if (key == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+                }
                 pointer = SetWindowsHookEx(14, mouse, module, 0);
                 if (pointer == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
                 lock (gate)
@@ -223,9 +239,13 @@ namespace InputSplice
             if (code == 0 && clock.IsRunning)
             {
                 long ticks = clock.ElapsedTicks;
-                var e = MouseEvent(message.ToInt32(), Marshal.ReadInt16(data, 10),
-                    Marshal.ReadInt32(data), Marshal.ReadInt32(data, 4));
-                if (e.type != null) Send(e, ticks);
+                int kind = message.ToInt32();
+                if (sampler.Accept(kind, ticks))
+                {
+                    var e = MouseEvent(kind, Marshal.ReadInt16(data, 10),
+                        Marshal.ReadInt32(data), Marshal.ReadInt32(data, 4));
+                    if (e.type != null) Send(e, ticks);
+                }
             }
             return CallNextHookEx(IntPtr.Zero, code, message, data);
         }

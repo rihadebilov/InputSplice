@@ -4,13 +4,15 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("InputSplice")]
 [assembly: System.Reflection.AssemblyProduct("InputSplice")]
-[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion(InputSplice.Program.Version + ".0")]
+[assembly: System.Reflection.AssemblyFileVersion(InputSplice.Program.Version + ".0")]
 
 namespace InputSplice
 {
     static class Program
     {
+        public const string Version = "1.0.2";
+
         [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
         [DllImport("shcore.dll")] static extern int SetProcessDpiAwareness(int awareness);
 
