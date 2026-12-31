@@ -12,7 +12,7 @@ namespace InputSplice
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, int modifiers, int vk);
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
 
-        readonly ComboBox monitor = Choice(), fps = Choice(), hotkey = Choice(), rate = Choice();
+        readonly ComboBox monitor = Choice(), fps = Choice(), resolution = Choice(), hotkey = Choice(), rate = Choice();
         readonly TextBox folder = new TextBox { ReadOnly = true };
         readonly CheckBox keyboard = new CheckBox { Text = "Record keyboard", AutoSize = true };
         readonly CheckBox movement = new CheckBox { Text = "Record mouse movement", AutoSize = true, Checked = true };
@@ -22,6 +22,7 @@ namespace InputSplice
         readonly Label status = new Label(), time = new Label();
         readonly Timer timer = new Timer { Interval = 150 };
         static readonly int[] rates = { 10, 20, 30, 60, 120, 240 };
+        static readonly int[] heights = { 0, 1080, 720, 480 };
         readonly string settingsDirectory;
         readonly Settings settings;
         Screen[] screens;
@@ -75,14 +76,18 @@ namespace InputSplice
             Place(status, 20, 12, 280, 36);
             Place(time, 304, 9, 176, 40);
             Caption("Monitor", 20, 60, 100);
-            Place(monitor, 122, 60, 358, 28);
+            Place(monitor, 122, 60, 224, 28);
             RefreshMonitors(settings.Monitor);
             monitor.DropDown += delegate { RefreshMonitors(screens[monitor.SelectedIndex].DeviceName); };
-            Caption("FPS", 20, 102, 100);
-            Place(fps, 122, 102, 84, 28);
+            Caption("FPS", 362, 60, 40);
+            Place(fps, 404, 60, 76, 28);
             fps.Items.AddRange(new object[] { 30, 60, 120 });
             fps.SelectedIndex = Math.Max(0, fps.Items.IndexOf(settings.Fps));
-            Caption("Hotkey", 228, 102, 80);
+            Caption("Resolution", 20, 102, 100);
+            Place(resolution, 122, 102, 106, 28);
+            foreach (int height in heights) resolution.Items.Add(height == 0 ? "Original" : height + "p");
+            resolution.SelectedIndex = Math.Max(0, Array.IndexOf(heights, settings.VideoHeight));
+            Caption("Hotkey", 240, 102, 65);
             Place(hotkey, 306, 102, 174, 28);
             for (int i = 1; i <= 12; i++) hotkey.Items.Add("Ctrl + Shift + F" + i);
             hotkey.SelectedIndex = settings.HotkeyIndex;
@@ -130,6 +135,7 @@ namespace InputSplice
             time.Text = "00:00:00";
             monitor.SelectionChangeCommitted += SaveSettings;
             fps.SelectedIndexChanged += SaveSettings;
+            resolution.SelectedIndexChanged += SaveSettings;
             rate.SelectedIndexChanged += SaveSettings;
             keyboard.CheckedChanged += SaveSettings;
             movement.CheckedChanged += SaveSettings;
@@ -148,7 +154,7 @@ namespace InputSplice
             monitor.Items.Clear();
             int index = Array.FindIndex(screens, s => s.DeviceName == selected);
             foreach (Screen screen in screens)
-                monitor.Items.Add(string.Format("{0}   {1} x {2}{3}", screen.DeviceName, screen.Bounds.Width,
+                monitor.Items.Add(string.Format("{0}   {1} x {2}{3}", screen.DeviceName.Replace(@"\\.\DISPLAY", ""), screen.Bounds.Width,
                     screen.Bounds.Height, screen.Primary ? "   Primary" : ""));
             monitor.SelectedIndex = index >= 0 ? index : Array.FindIndex(screens, s => s.Primary);
         }
@@ -184,6 +190,7 @@ namespace InputSplice
         {
             settings.Monitor = screens[monitor.SelectedIndex].DeviceName;
             settings.Fps = (int)fps.SelectedItem;
+            settings.VideoHeight = heights[resolution.SelectedIndex];
             settings.RecordKeyboard = keyboard.Checked;
             settings.RecordMovement = movement.Checked;
             settings.MovementHz = rates[rate.SelectedIndex];
@@ -209,7 +216,7 @@ namespace InputSplice
         {
             status.Text = text;
             status.ForeColor = busy ? Color.Firebrick : Color.FromArgb(32, 42, 54);
-            start.Enabled = monitor.Enabled = fps.Enabled = hotkey.Enabled = keyboard.Enabled = movement.Enabled = browse.Enabled = !busy;
+            start.Enabled = monitor.Enabled = fps.Enabled = resolution.Enabled = hotkey.Enabled = keyboard.Enabled = movement.Enabled = browse.Enabled = !busy;
             rate.Enabled = !busy && movement.Checked;
             stop.Enabled = busy && !stopping;
         }
@@ -228,7 +235,7 @@ namespace InputSplice
             int hz = movement.Checked ? rates[rate.SelectedIndex] : 0;
             recording = new Recording(folder.Text, screen.DeviceName, screen.Bounds, (int)fps.SelectedItem, hz, keyboard.Checked,
                 delegate { BeginInvoke((Action)Started); },
-                ex => BeginInvoke((Action)(() => Finished(ex))));
+                ex => BeginInvoke((Action)(() => Finished(ex))), heights[resolution.SelectedIndex]);
             SetStatus("Starting...", true);
             time.Text = "00:00:00";
             indicator = new Indicator(screen.WorkingArea, Stop);

@@ -46,19 +46,21 @@ namespace InputSplice
         readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
         readonly Dictionary<string, long> pressed = new Dictionary<string, long>();
         readonly Rectangle bounds;
+        readonly Size videoSize;
         long previousTicks;
         public long Count { get; private set; }
 
         public EventLog(string directory, Rectangle bounds, Size video, int fps)
         {
-            this.bounds = bounds;
+            this.bounds = new Rectangle(bounds.Location, Display.CaptureSize(bounds));
+            videoSize = video;
             json = new StreamWriter(Path.Combine(directory, "events.json"));
             try
             {
                 csv = new StreamWriter(Path.Combine(directory, "events.csv"));
                 csv.WriteLine(Header);
                 json.WriteLine("[");
-                ai = new AiLog(directory, bounds, video, fps);
+                ai = new AiLog(directory, this.bounds, video, fps);
             }
             catch { json.Dispose(); if (csv != null) csv.Dispose(); throw; }
         }
@@ -76,8 +78,8 @@ namespace InputSplice
             previousTicks = ticks;
             if (e.desktop_x.HasValue)
             {
-                e.x = e.desktop_x - bounds.X;
-                e.y = e.desktop_y - bounds.Y;
+                e.x = Display.VideoPixel(e.desktop_x.Value - bounds.X, bounds.Width, videoSize.Width);
+                e.y = Display.VideoPixel(e.desktop_y.Value - bounds.Y, bounds.Height, videoSize.Height);
             }
             if (e.state != null)
             {

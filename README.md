@@ -8,13 +8,13 @@ InputSplice records one Windows monitor and a synchronized timeline of mouse eve
 
 Run the EXE as a regular user on Windows 10 or 11 with .NET Framework 4.8 and Windows Media Foundation. Windows N editions may need the Media Feature Pack. No installer, OBS, or external encoder is required.
 
-1. Choose a monitor, 30, 60, or 120 FPS, and a local output folder. The default is `Videos\InputSplice`.
+1. Choose a monitor, FPS and resolution. **Original** is the default. **1080p**, **720p** and **480p** limit video height, preserve the aspect ratio to the nearest even width and never upscale. Choose a local output folder. The default is `Videos\InputSplice`.
 2. Choose a mouse movement rate from 10 to 240 Hz or turn movement logging off. Clicks and wheel events are always logged. **Record keyboard** is off by default. Enabling it records keys across all apps and monitors, including keys typed into password fields.
 3. Click **Start Recording** or press **Ctrl + Shift + F9**. You can change the shortcut to Ctrl + Shift with any key from F1 through F12.
 4. Switch to the application you want to record. The red timer stays visible when InputSplice is minimized. Drag it to move it within the selected monitor. It shows **REC + KEYS** when keyboard recording is enabled.
 5. Click the timer, use the shortcut again, or click **Stop Recording**. Stopping before the first frame cancels the session. After **Saved**, select **Open last recording** to go directly to that session's folder. **Open folder** opens the output folder.
 
-InputSplice remembers the monitor, FPS, shortcut, keyboard and mouse choices, movement rate, output folder and last successful recording on this PC. If the saved monitor is unavailable at launch, check the primary monitor selection before starting.
+InputSplice remembers the monitor, resolution, FPS, shortcut, keyboard and mouse choices, movement rate, output folder and last successful recording on this PC. If the saved monitor is unavailable at launch, check the primary monitor selection before starting.
 
 ## Session files
 
@@ -26,7 +26,7 @@ Each session gets a unique timestamped folder. The application writes events as 
 | `events.json` | Ordered array of keyboard, button, movement, and wheel events |
 | `events.csv` | Same events in a table, with empty cells for unavailable values |
 | `events.ai.txt` | Compact text with video dimensions, FPS, monitor origin, ordered events and a keyboard code table when needed |
-| `metadata.json` | Monitor bounds, video dimensions, FPS, duration, event count, timing, repeated frames, `record_keyboard` and `stopped_for_low_space` |
+| `metadata.json` | Monitor bounds, source and video dimensions, FPS, duration, event count, timing, repeated frames, keyboard setting and stop flags for low space or display changes |
 
 Example of a left click on a monitor whose desktop origin is (-1920, 0).
 
@@ -51,13 +51,15 @@ The video timeline and input hooks share a monotonic Windows performance counter
 
 The reported precision does not guarantee measurement accuracy. Windows scheduling, input delivery, capture, and encoding affect actual timing. The first captured image can arrive after time zero. Late frames repeat the previous image to preserve the timeline. Metadata reports the first and last capture times, maximum capture duration, and repeat count.
 
-Coordinates use physical pixels with per-monitor DPI awareness. Desktop coordinates start at the primary monitor's top left. Video coordinates subtract the selected monitor's desktop origin. Both axes increase right and down. Events outside the video retain their coordinates, including negative values. An odd width or height loses one pixel at the right or bottom edge for H.264.
+`x` and `y` point directly into the encoded video. `desktop_x` and `desktop_y` keep the original physical coordinates relative to the primary monitor. Both axes increase right and down. Before resizing, an odd source dimension loses one pixel on the right or bottom for H.264. Each axis uses `floor((desktop - monitor_origin) * video_size / source_size)`. Coordinates outside the video stay outside. For example, the center of a 1920×1080 display maps to (427, 240) in an 854×480 video.
 
 ## Using a recording with an AI model
 
 Review the files for sensitive information before sharing. Send `recording.mp4` and `events.ai.txt`. Ask the model to compare the frames before and after each click. At 30 FPS, a click at 1.250123 seconds falls near zero-based frame 37. Use the video dimensions to exclude off-monitor clicks.
 
 Each event line starts with the time in seconds. Row order gives the ID starting at 1. A pair of coordinates alone is a move. Release events include the measured hold time when known. For the exact delta, subtract the previous timestamp (initially zero), then apply a trailing `dt+` or `dt-` if present. These add or subtract one microsecond to preserve independent rounding. The key map distinguishes keys sharing a name. Omitted values are null.
+
+When resizing, multiple source pixels can share a video pixel. The optional `r` value preserves their exact location on the desktop using the formula in the file header. Use `x` and `y` directly for video analysis. Lower resolutions can make small text harder to read.
 
 ## Privacy and limitations
 
@@ -83,7 +85,7 @@ cd InputSplice
 .\build\InputSplice.exe
 ```
 
-Run `.\build.ps1 -Offline` to check preferences, UI state, early cancellation, disk limits, mouse filtering, timing, coordinates, JSON/CSV output and MP4 encoding at all three rates without recording the desktop or listening to input.
+Run `.\build.ps1 -Offline` to check display geometry, preferences, UI state, early cancellation, disk limits, mouse filtering, timing, all three event formats, resolution presets and MP4 encoding at all three frame rates using synthetic input and video frames.
 
 Run `.\build.ps1 -Test` in an interactive desktop session for live capture tests. They briefly record the primary display with keyboard recording off and on and send F24 down and up. Close sensitive windows first. Test files stay under `build\test-output`.
 

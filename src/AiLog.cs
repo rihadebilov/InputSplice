@@ -10,16 +10,25 @@ namespace InputSplice
     {
         readonly StreamWriter file;
         readonly Dictionary<string, string> keys = new Dictionary<string, string>();
+        readonly Rectangle source;
+        readonly Size output;
+        readonly int stride;
         decimal previous;
 
         public AiLog(string directory, Rectangle bounds, Size video, int fps)
         {
+            source = bounds;
+            output = video;
+            stride = (bounds.Width + video.Width - 1) / video.Width;
             file = new StreamWriter(Path.Combine(directory, "events.ai.txt"));
             file.NewLine = "\n";
-            file.WriteLine("InputSplice | video {0}x{1} | {2} FPS | origin {3} {4}", video.Width, video.Height, fps, bounds.X, bounds.Y);
+            file.WriteLine(string.Format(CultureInfo.InvariantCulture, "InputSplice | video {0}x{1} | {2} FPS | origin {3} {4}", video.Width, video.Height, fps, bounds.X, bounds.Y));
             file.WriteLine("One event per row. ID starts at 1 in file order. Absent fields are null.");
             file.WriteLine("First column is time in seconds from video start.");
-            file.WriteLine("x and y are video pixels, right and down. Add origin for desktop coordinates. Off-screen positions are valid.");
+            file.WriteLine("x and y are video pixels, right and down. Off-screen positions are valid.");
+            if (bounds.Size == video) file.WriteLine("Add origin for desktop coordinates.");
+            else file.WriteLine("For desktop pixels only, add origin to (ceil(x*{0}/{1}) + r%{4}, ceil(y*{2}/{3}) + floor(r/{4})). Missing r means 0.",
+                bounds.Width, video.Width, bounds.Height, video.Height, stride);
             file.WriteLine("xN yN alone means move. Other events use button NAME down/up xN yN | scroll/hscroll xN yN signed_delta | key NAME down/up. holdNms is press duration.");
             file.WriteLine("Delta is time since the previous event, starting at zero. dt+ adds 1 microsecond and dt- subtracts 1 from delta only.");
             file.WriteLine("Events");
@@ -47,7 +56,17 @@ namespace InputSplice
                 case "scroll": file.Write(" scroll"); break;
                 case "scroll_horizontal": file.Write(" hscroll"); break;
             }
-            if (e.x.HasValue) file.Write(string.Format(CultureInfo.InvariantCulture, " x{0} y{1}", e.x, e.y));
+            if (e.x.HasValue)
+            {
+                file.Write(string.Format(CultureInfo.InvariantCulture, " x{0} y{1}", e.x, e.y));
+                if (source.Size != output)
+                {
+                    int dx = e.desktop_x.Value - source.X - (int)Math.Ceiling((double)e.x.Value * source.Width / output.Width);
+                    int dy = e.desktop_y.Value - source.Y - (int)Math.Ceiling((double)e.y.Value * source.Height / output.Height);
+                    int residual = dx + dy * stride;
+                    if (residual != 0) file.Write(" r" + residual);
+                }
+            }
             if (e.scroll_delta.HasValue) file.Write(" " + e.scroll_delta.Value.ToString(CultureInfo.InvariantCulture));
             if (e.hold_ms.HasValue) file.Write(" hold" + e.hold_ms.Value.ToString("0.###", CultureInfo.InvariantCulture) + "ms");
             decimal correction = e.delta_ms - (e.timestamp_ms - previous);

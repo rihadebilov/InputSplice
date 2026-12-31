@@ -7,7 +7,7 @@ namespace InputSplice
     sealed class Settings
     {
         public string Monitor, Folder, LastRecording;
-        public int Fps = 30, MovementHz = 30, HotkeyIndex = 8;
+        public int Fps = 30, MovementHz = 30, HotkeyIndex = 8, VideoHeight = 0;
         public bool RecordMovement = true, RecordKeyboard = false;
 
         public static Settings Load(string directory)

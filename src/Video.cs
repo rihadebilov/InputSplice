@@ -16,6 +16,11 @@ namespace InputSplice
         [DllImport("mfreadwrite.dll", CharSet = CharSet.Unicode)]
         static extern int MFCreateSinkWriterFromURL(string path, IntPtr stream, IntPtr attributes, out IntPtr writer);
         [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int width, int height);
+        [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc, int mode);
+        [DllImport("gdi32.dll")] static extern bool SetBrushOrgEx(IntPtr dc, int x, int y, IntPtr previous);
+        [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr dest, int x, int y, int width, int height,
+            IntPtr source, int sx, int sy, int sourceWidth, int sourceHeight, int op);
         [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, int[] info, int usage, out IntPtr pixels, IntPtr section, int offset);
         [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
         [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
@@ -65,9 +70,11 @@ namespace InputSplice
         }
 
         readonly Rectangle bounds;
+        readonly Size sourceSize;
         readonly int fps, bytes;
         public readonly int Width, Height;
         IntPtr writer, screen, dc, bitmap, previous, pixels;
+        IntPtr captureDC, captureBitmap, capturePrevious;
         int stream;
         bool started, writing;
         public long Frames, Repeated, FirstCapture, LastCapture, MaxCaptureTicks;
@@ -94,12 +101,14 @@ namespace InputSplice
             catch { Release(type); throw; }
         }
 
-        public Video(string path, Rectangle bounds, int fps)
+        public Video(string path, Rectangle bounds, int fps, int maxHeight = 0)
         {
             this.bounds = bounds;
             this.fps = fps;
-            Width = bounds.Width & ~1;
-            Height = bounds.Height & ~1;
+            sourceSize = Display.CaptureSize(bounds);
+            Size output = Display.VideoSize(sourceSize, maxHeight);
+            Width = output.Width;
+            Height = output.Height;
             bytes = checked(Width * Height * 4);
             try
             {
@@ -122,22 +131,40 @@ namespace InputSplice
                     throw new InvalidOperationException("Cannot allocate screen capture buffer.");
                 previous = SelectObject(dc, bitmap);
                 if (previous == IntPtr.Zero) throw new InvalidOperationException("Cannot select capture buffer.");
+                captureDC = dc;
+                if (output != sourceSize)
+                {
+                    captureDC = CreateCompatibleDC(screen);
+                    captureBitmap = CreateCompatibleBitmap(screen, sourceSize.Width, sourceSize.Height);
+                    if (captureDC == IntPtr.Zero || captureBitmap == IntPtr.Zero)
+                        throw new InvalidOperationException("Cannot allocate the full-size frame.");
+                    capturePrevious = SelectObject(captureDC, captureBitmap);
+                    if (capturePrevious == IntPtr.Zero || SetStretchBltMode(dc, 4) == 0 || !SetBrushOrgEx(dc, 0, 0, IntPtr.Zero))
+                        throw new InvalidOperationException("Cannot initialize video scaling.");
+                }
             }
             catch { Dispose(); throw; }
         }
 
         public void Capture()
         {
-            if (!BitBlt(dc, 0, 0, Width, Height, screen, bounds.X, bounds.Y, 0x40cc0020))
+            Capture(screen, bounds.X, bounds.Y);
+        }
+
+        internal void Capture(IntPtr source, int x, int y)
+        {
+            if (!BitBlt(captureDC, 0, 0, sourceSize.Width, sourceSize.Height, source, x, y, 0x40cc0020))
                 throw new InvalidOperationException("Screen capture failed.");
             CursorInfo cursor = new CursorInfo { size = Marshal.SizeOf(typeof(CursorInfo)) };
             IconInfo icon;
-            if (GetCursorInfo(ref cursor) && cursor.flags == 1 && GetIconInfo(cursor.cursor, out icon))
+            if (source == screen && GetCursorInfo(ref cursor) && cursor.flags == 1 && GetIconInfo(cursor.cursor, out icon))
             {
-                DrawIconEx(dc, cursor.x - bounds.X - icon.x, cursor.y - bounds.Y - icon.y, cursor.cursor, 0, 0, 0, IntPtr.Zero, 3);
+                DrawIconEx(captureDC, cursor.x - x - icon.x, cursor.y - y - icon.y, cursor.cursor, 0, 0, 0, IntPtr.Zero, 3);
                 DeleteObject(icon.mask);
                 if (icon.color != IntPtr.Zero) DeleteObject(icon.color);
             }
+            if (captureDC != dc && !StretchBlt(dc, 0, 0, Width, Height, captureDC, 0, 0, sourceSize.Width, sourceSize.Height, 0xcc0020))
+                throw new InvalidOperationException("Video scaling failed.");
             GdiFlush();
         }
 
@@ -219,6 +246,9 @@ namespace InputSplice
 
         public void Dispose()
         {
+            if (capturePrevious != IntPtr.Zero) SelectObject(captureDC, capturePrevious);
+            if (captureBitmap != IntPtr.Zero) DeleteObject(captureBitmap);
+            if (captureDC != IntPtr.Zero && captureDC != dc) DeleteDC(captureDC);
             if (previous != IntPtr.Zero) SelectObject(dc, previous);
             if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
             if (dc != IntPtr.Zero) DeleteDC(dc);

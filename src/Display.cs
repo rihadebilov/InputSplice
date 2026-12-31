@@ -25,5 +25,22 @@ namespace InputSplice
             return EnumDisplaySettings(device, -1, ref mode) && mode.Width > 0 && mode.Height > 0
                 && bounds == new Rectangle(mode.X, mode.Y, mode.Width, mode.Height);
         }
+
+        public static Size CaptureSize(Rectangle bounds)
+        {
+            return new Size(bounds.Width & ~1, bounds.Height & ~1);
+        }
+
+        public static Size VideoSize(Size source, int height)
+        {
+            if (height == 0 || height >= source.Height) return source;
+            int width = 2 * (int)Math.Round(source.Width * (double)height / (2 * source.Height), MidpointRounding.AwayFromZero);
+            return new Size(Math.Max(2, width), height);
+        }
+
+        public static int VideoPixel(int coordinate, int source, int target)
+        {
+            return (int)Math.Floor((double)coordinate * target / source);
+        }
     }
 }

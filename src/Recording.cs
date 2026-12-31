@@ -18,7 +18,7 @@ namespace InputSplice
         readonly object gate = new object();
         readonly Rectangle bounds;
         readonly string display;
-        readonly int fps, movementHz;
+        readonly int fps, movementHz, maxHeight;
         readonly bool recordKeyboard;
         readonly Action started;
         readonly Action<Exception> finished;
@@ -27,12 +27,13 @@ namespace InputSplice
         DateTime startUtc;
 
         public Recording(string root, string display, Rectangle bounds, int fps, int movementHz, bool recordKeyboard,
-            Action started, Action<Exception> finished)
+            Action started, Action<Exception> finished, int maxHeight = 0)
         {
             this.display = display;
             this.bounds = bounds;
             this.fps = fps;
             this.movementHz = movementHz;
+            this.maxHeight = maxHeight;
             this.recordKeyboard = recordKeyboard;
             this.started = started;
             this.finished = finished;
@@ -91,7 +92,7 @@ namespace InputSplice
                 CheckStartSpace(drive.AvailableFreeSpace);
                 if (Directory.Exists(DirectoryPath)) throw new IOException("Recording folder already exists.");
                 Directory.CreateDirectory(DirectoryPath);
-                video = new Video(Path.Combine(DirectoryPath, "recording.mp4"), bounds, fps);
+                video = new Video(Path.Combine(DirectoryPath, "recording.mp4"), bounds, fps, maxHeight);
                 Input input;
                 using (video)
                 {
@@ -154,15 +155,17 @@ namespace InputSplice
 
         void Metadata(Video video, long count)
         {
+            var source = Display.CaptureSize(bounds);
             var metadata = new {
                 application = "InputSplice", version = Program.Version, start_utc = startUtc.ToString("o"),
                 monitor = new { device = display, left = bounds.X, top = bounds.Y, width = bounds.Width, height = bounds.Height },
-                video = new { width = video.Width, height = video.Height, fps, frames = video.Frames, repeated_frames = video.Repeated,
+                video = new { width = video.Width, height = video.Height, source_width = source.Width, source_height = source.Height,
+                    fps, frames = video.Frames, repeated_frames = video.Repeated,
                     first_capture_ms = Milliseconds(video.FirstCapture), last_capture_ms = Milliseconds(video.LastCapture),
                     max_capture_duration_ms = Milliseconds(video.MaxCaptureTicks) },
                 duration_ms = Milliseconds(Clock.ElapsedTicks), event_count = count, movement_hz = movementHz,
                 record_keyboard = recordKeyboard, stopped_for_low_space = StoppedForSpace, stopped_for_display_change = DisplayChanged,
-                coordinates = "Physical pixels. Desktop origin is the primary monitor top left. x,y are relative to the selected monitor top left. Positive axes point right and down. Outside points are retained.",
+                coordinates = "x,y are video pixels. desktop_x,desktop_y are original physical pixels. For each axis use floor((desktop - monitor origin) * video size / source size). Outside points are retained.",
                 timing = new {
                     clock = "Windows performance counter via Stopwatch", frequency_hz = Stopwatch.Frequency,
                     origin = "Recording start. Video PTS 0 and event time 0 share this origin.",

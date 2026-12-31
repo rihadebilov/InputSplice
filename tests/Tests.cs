@@ -101,6 +101,7 @@ namespace InputSplice
             saved.Folder = root;
             saved.Monitor = "missing display";
             saved.Fps = 60;
+            saved.VideoHeight = 720;
             saved.RecordKeyboard = true;
             saved.RecordMovement = false;
             saved.MovementHz = 120;
@@ -121,14 +122,15 @@ namespace InputSplice
                 var choices = form.Controls.OfType<ComboBox>().ToArray();
                 var keys = form.Controls.OfType<CheckBox>().Single(c => c.Text == "Record keyboard");
                 Assert(keys.Checked && choices[0].Text.Contains("Primary") && choices[1].Text == "60"
-                    && choices[2].SelectedIndex == 11 && choices[3].Text == "120 Hz" && !choices[3].Enabled, "Restored form");
+                    && choices[2].Text == "720p" && choices[3].SelectedIndex == 11 && choices[4].Text == "120 Hz" && !choices[4].Enabled, "Restored form");
                 Assert(form.Controls.OfType<LinkLabel>().Single(c => c.Text == "Open last recording").Enabled, "Last link");
                 Assert(form.Controls.OfType<TextBox>().Single().Text == root, "Restored folder");
                 keys.Checked = false;
                 choices[1].SelectedIndex = 2;
-                choices[3].SelectedIndex = 1;
+                choices[2].SelectedIndex = 3;
+                choices[4].SelectedIndex = 1;
                 loaded = Settings.Load(directory);
-                Assert(!loaded.RecordKeyboard && loaded.Fps == 120 && loaded.MovementHz == 20
+                Assert(!loaded.RecordKeyboard && loaded.Fps == 120 && loaded.VideoHeight == 480 && loaded.MovementHz == 20
                     && loaded.LastRecording == saved.LastRecording && loaded.HasLastRecording(), "Changed preferences retain last session");
             }
             File.Delete(Path.Combine(saved.LastRecording, "recording.mp4"));
@@ -139,7 +141,7 @@ namespace InputSplice
             using (var form = new MainWindow(directory))
             {
                 var choices = form.Controls.OfType<ComboBox>().ToArray();
-                Assert(choices[1].Text == "30" && choices[2].SelectedIndex == 8 && choices[3].Text == "30 Hz", "Fallback choices");
+                Assert(choices[1].Text == "30" && choices[2].Text == "Original" && choices[3].SelectedIndex == 8 && choices[4].Text == "30 Hz", "Fallback choices");
                 Assert(!form.Controls.OfType<LinkLabel>().Single(c => c.Text == "Open last recording").Enabled, "No last session");
                 foreach (Control child in form.Controls)
                     Assert(form.ClientRectangle.Contains(child.Bounds), "Clipped control: " + child.Text);
@@ -147,6 +149,58 @@ namespace InputSplice
             var area = new Rectangle(-1920, -60, 1920, 1080);
             Assert(Indicator.Constrain(area, new Size(184, 34), new Point(100, -90)) == new Point(-184, -60), "Drag limits");
             Console.WriteLine("PASS preferences, migration, keyboard toggle, last recording, UI and indicator bounds");
+        }
+
+        [DllImport("gdi32.dll")] static extern bool PatBlt(IntPtr dc, int x, int y, int width, int height, int op);
+
+        static void ResolutionTest(string root)
+        {
+            Assert(Display.VideoSize(new Size(1280, 720), 1080) == new Size(1280, 720), "No upscaling");
+            Assert(Display.VideoSize(new Size(1600, 1200), 480) == new Size(640, 480), "4:3");
+            Assert(Display.VideoSize(new Size(1080, 1920), 720) == new Size(406, 720), "Portrait");
+            Assert(Display.CaptureSize(new Rectangle(0, 0, 1365, 769)) == new Size(1364, 768), "Even capture size");
+            var bounds = new Rectangle(-2560, 120, 2560, 1440);
+            using (var image = new Bitmap(bounds.Width, bounds.Height))
+            using (var graphics = Graphics.FromImage(image))
+            {
+                IntPtr source = graphics.GetHdc();
+                try
+                {
+                    Assert(PatBlt(source, 0, 0, 2560, 1440, 0x42) && PatBlt(source, 610, 330, 61, 61, 0xff0062), "Test pattern");
+                    foreach (int height in new[] { 0, 1080, 720, 480 })
+                    {
+                        string dir = Path.Combine(root, "scale-" + height);
+                        Directory.CreateDirectory(dir);
+                        var size = Display.VideoSize(bounds.Size, height);
+                        if (height == 480) Assert(size == new Size(854, 480), "480p dimensions");
+                        using (var video = new Video(Path.Combine(dir, "recording.mp4"), bounds, 30, height))
+                        using (var log = new EventLog(dir, bounds, size, 30))
+                        {
+                            Assert(video.Width == size.Width && video.Height == size.Height, "Video dimensions");
+                            video.Capture(source, 0, 0);
+                            for (int i = 1; i <= 3; i++) video.WriteFrame(i * 10000000L / 30);
+                            var click = Input.MouseEvent(0x201, 0, -1920, 480);
+                            log.Append(click, 0);
+                            Assert(click.x == size.Width / 4 && click.y == size.Height / 4 && click.desktop_x == -1920
+                                && click.desktop_y == 480, "Scaled click");
+                            var edge = Input.MouseEvent(0x200, 0, -1, 1559);
+                            log.Append(edge, 1);
+                            Assert(edge.x == size.Width - 1 && edge.y == size.Height - 1, "Bottom-right pixel");
+                            var outside = Input.MouseEvent(0x20a, 120, -2561, 1560);
+                            log.Append(outside, 2);
+                            Assert(outside.x == -1 && outside.y == size.Height, "Outside video");
+                        }
+                        if (height == 480)
+                        {
+                            var lines = File.ReadAllLines(Path.Combine(dir, "events.ai.txt"));
+                            Assert(lines.Contains("0 button left down x213 y120 r1") && lines.Any(line => line.EndsWith(" x853 y479 r7")),
+                                "Scaled AI pixels preserve source offsets");
+                        }
+                    }
+                }
+                finally { graphics.ReleaseHdc(source); }
+            }
+            Console.WriteLine("PASS original, 1080p, 720p, 480p, aspect ratio and video coordinates");
         }
 
         static void DisplayTest(string root)
@@ -256,6 +310,7 @@ namespace InputSplice
             Directory.CreateDirectory(root);
             Console.WriteLine("Test output: " + root);
             DisplayTest(root);
+            ResolutionTest(root);
             MouseTest();
             SettingsTest(root);
             StopTest(root);
