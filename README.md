@@ -4,7 +4,7 @@ InputSplice records one Windows monitor and a synchronized timeline of mouse eve
 
 ## Download and run
 
-[Download the latest Windows x64 release](https://github.com/rihadebilov/InputSplice/releases/latest/download/InputSplice.exe) or [build from source](#build-and-test) for v1.0.2.
+[Download the latest Windows x64 release](https://github.com/rihadebilov/InputSplice/releases/latest/download/InputSplice.exe) or [build from source](#build-and-test) for v1.0.3.
 
 Run the EXE as a regular user on Windows 10 or 11 with .NET Framework 4.8 and Windows Media Foundation. Windows N editions may need the Media Feature Pack. No installer, OBS, or external encoder is required.
 
@@ -63,7 +63,8 @@ Recording starts only on an explicit action. With **Record keyboard** off, Input
 Preferences are saved in `%LOCALAPPDATA%\InputSplice\settings.json`. The app reads the previous shortcut from `hotkey.txt` on upgrade. It has no telemetry or upload service. Choose a folder outside cloud sync if recordings must stay on this device.
 
 - Input covers the interactive desktop, including other applications and monitors. The MP4 contains only the chosen monitor.
-- Protected video, secure desktops, and some exclusive fullscreen applications may appear blank. Reopen the monitor list after connecting or disconnecting a display.
+- InputSplice checks per-monitor DPI and verifies the selected display's position and dimensions against the current Windows display mode before starting. A change to that display's bounds or a disconnect stops the recording and saves captured frames. Check the monitor selection before restarting.
+- Protected video, secure desktops, and some exclusive fullscreen applications may appear blank.
 - Recording requires at least 256 MiB free to start. InputSplice checks about every two seconds and stops to save if free space falls below 128 MiB. Other writes can still exhaust the drive before saving finishes.
 - High resolutions and 120 FPS depend on capture and encoder throughput. Check `repeated_frames` when reviewing fast actions.
 - A bounded queue separates input from disk writes. If the queue fills or writing fails, the session stops with an error. A crash or power loss can leave incomplete files.

@@ -11,10 +11,17 @@ namespace InputSplice
 {
     static class Program
     {
-        public const string Version = "1.0.2";
+        public const string Version = "1.0.3";
 
         [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
         [DllImport("shcore.dll")] static extern int SetProcessDpiAwareness(int awareness);
+        [DllImport("shcore.dll")] static extern int GetProcessDpiAwareness(IntPtr process, out int awareness);
+
+        public static bool PerMonitorDpi()
+        {
+            int awareness;
+            return GetProcessDpiAwareness(IntPtr.Zero, out awareness) == 0 && awareness == 2;
+        }
 
         public static void Dpi()
         {

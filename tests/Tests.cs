@@ -142,6 +142,36 @@ namespace InputSplice
             Console.WriteLine("PASS preferences, migration, keyboard toggle, last recording, UI and indicator bounds");
         }
 
+        static void DisplayTest(string root)
+        {
+            Assert(Program.PerMonitorDpi(), "Per-monitor DPI unavailable");
+            foreach (var screen in Screen.AllScreens)
+            {
+                var bounds = screen.Bounds;
+                Assert(Display.Matches(screen.DeviceName, bounds), "Windows display mode mismatch: " + bounds);
+                var moved = bounds;
+                moved.Offset(-1, 1);
+                Assert(!Display.Matches(screen.DeviceName, moved), "Monitor moved");
+                var resized = bounds;
+                resized.Width -= 2;
+                Assert(!Display.Matches(screen.DeviceName, resized), "Monitor resized");
+                using (var done = new ManualResetEvent(false))
+                {
+                    Exception error = null;
+                    var invalid = new Recording(root, screen.DeviceName, moved, 30, 0, false, delegate { },
+                        ex => { error = ex; done.Set(); });
+                    invalid.Start();
+                    Assert(done.WaitOne(5000) && error is InvalidOperationException && !Directory.Exists(invalid.DirectoryPath),
+                        "Reject stale bounds before setup");
+                }
+                var changed = new Recording(root, screen.DeviceName, resized, 30, 0, false, delegate { }, delegate { });
+                changed.Clock.Start();
+                changed.CheckDisplay();
+                Assert(changed.DisplayChanged && !changed.Clock.IsRunning, "Stop on monitor change");
+                Console.WriteLine("PASS per-monitor DPI, Windows mode, mismatch and change detection: " + bounds);
+            }
+        }
+
         static void StopTest(string root)
         {
             bool rejected = false;
@@ -162,7 +192,7 @@ namespace InputSplice
                 recording.Start();
                 Assert(done.WaitOne(5000) && error is OperationCanceledException && !Directory.Exists(recording.DirectoryPath),
                     "Stopped before setup");
-                recording.Stop(); // A late UI stop can arrive after the video thread finishes.
+                recording.Stop();
             }
             using (var stop = new ManualResetEvent(true))
             using (var video = new Video(Path.Combine(root, "cancelled.mp4"), bounds, 30))
@@ -218,6 +248,7 @@ namespace InputSplice
             string root = Path.Combine(args[0], Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             Console.WriteLine("Test output: " + root);
+            DisplayTest(root);
             MouseTest();
             SettingsTest(root);
             StopTest(root);

@@ -200,6 +200,7 @@ namespace InputSplice
 
         protected override void WndProc(ref Message message)
         {
+            if (message.Msg == 0x7e && recording != null && !stopping) recording.CheckDisplay();
             if (message.Msg == 0x312 && currentKey >= 0 && message.WParam.ToInt32() == currentKey + 1) Toggle();
             base.WndProc(ref message);
         }
@@ -267,6 +268,7 @@ namespace InputSplice
             ShowTime();
             indicator.Close();
             bool lowSpace = recording.StoppedForSpace;
+            bool displayChanged = recording.DisplayChanged;
             if (error == null)
             {
                 settings.LastRecording = recording.DirectoryPath;
@@ -277,8 +279,9 @@ namespace InputSplice
             bool cancelled = error is OperationCanceledException;
             if (error == null)
             {
-                SetStatus(lowSpace ? "Saved (low disk space)" : "Saved", false);
+                SetStatus(displayChanged ? "Saved (display changed)" : lowSpace ? "Saved (low disk space)" : "Saved", false);
                 SaveSettings(null, EventArgs.Empty);
+                if (displayChanged) Warn("The monitor changed. Recording stopped and saved. Check the monitor before starting again.");
                 if (lowSpace) Warn("Recording stopped and saved because the drive is low on space.");
             }
             else

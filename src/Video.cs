@@ -6,7 +6,6 @@ using System.Threading;
 
 namespace InputSplice
 {
-    // Media Foundation COM methods use the Windows x64 calling convention.
     sealed class Video : IDisposable
     {
         [DllImport("mfplat.dll")] static extern int MFStartup(int version, int flags);
@@ -168,7 +167,7 @@ namespace InputSplice
             finally { Release(sample); }
         }
 
-        public void Run(Stopwatch clock, ManualResetEvent stop, object gate, Action checkSpace)
+        public void Run(Stopwatch clock, ManualResetEvent stop, object gate, Action checkSession)
         {
             long nextCheck = 2 * Stopwatch.Frequency;
             while (true)
@@ -185,7 +184,7 @@ namespace InputSplice
                 }
                 if (now >= nextCheck)
                 {
-                    checkSpace();
+                    checkSession();
                     nextCheck = clock.ElapsedTicks + 2 * Stopwatch.Frequency;
                     continue;
                 }
@@ -199,11 +198,16 @@ namespace InputSplice
                 if (Frames > 0 && now >= (Frames + 1) * Stopwatch.Frequency / fps) Repeated++;
                 else
                 {
-                    // Stop and capture share the same gate. Encoding stays outside the lock.
                     lock (gate)
                     {
                         if (stop.WaitOne(0)) continue;
-                        Capture();
+                        try { Capture(); }
+                        catch (InvalidOperationException)
+                        {
+                            checkSession();
+                            if (stop.WaitOne(0)) continue;
+                            throw;
+                        }
                         LastCapture = clock.ElapsedTicks;
                     }
                     if (Frames == 0) FirstCapture = LastCapture;

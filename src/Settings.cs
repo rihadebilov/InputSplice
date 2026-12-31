@@ -26,7 +26,7 @@ namespace InputSplice
                         settings.HotkeyIndex = index;
                 }
             }
-            catch (Exception) { return new Settings(); } // Missing or damaged preferences must not block startup.
+            catch (Exception) { return new Settings(); }
             if (settings.HotkeyIndex < 0 || settings.HotkeyIndex > 11) settings.HotkeyIndex = 8;
             if (!LocalPath(settings.Folder) || !Directory.Exists(settings.Folder)) settings.Folder = null;
             if (!LocalPath(settings.LastRecording)) settings.LastRecording = null;

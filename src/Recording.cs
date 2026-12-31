@@ -13,6 +13,7 @@ namespace InputSplice
         public readonly Stopwatch Clock = new Stopwatch();
         public readonly string DirectoryPath;
         public bool StoppedForSpace { get; private set; }
+        public bool DisplayChanged { get; private set; }
         readonly ManualResetEvent stop = new ManualResetEvent(false);
         readonly object gate = new object();
         readonly Rectangle bounds;
@@ -53,6 +54,17 @@ namespace InputSplice
             }
         }
 
+        public void CheckDisplay()
+        {
+            if (Display.Matches(display, bounds)) return;
+            lock (gate)
+            {
+                if (completed || stop.WaitOne(0)) return;
+                DisplayChanged = true;
+                Stop();
+            }
+        }
+
         void Fail(Exception ex)
         {
             lock (gate)
@@ -68,6 +80,10 @@ namespace InputSplice
             try
             {
                 if (stop.WaitOne(0)) throw new OperationCanceledException();
+                if (!Program.PerMonitorDpi())
+                    throw new InvalidOperationException("Cannot verify per-monitor DPI. Check Windows compatibility settings and restart InputSplice.");
+                if (!Display.Matches(display, bounds))
+                    throw new InvalidOperationException("The monitor size or position could not be verified. Reselect the monitor and try again.");
                 string root = Path.GetPathRoot(Path.GetFullPath(DirectoryPath));
                 if (root.StartsWith(@"\\")) throw new IOException("Choose a local output folder.");
                 var drive = new DriveInfo(root);
@@ -79,6 +95,7 @@ namespace InputSplice
                 Input input;
                 using (video)
                 {
+                    CheckDisplay();
                     if (stop.WaitOne(0)) throw new OperationCanceledException();
                     input = new Input(new EventLog(DirectoryPath, bounds), Clock, Fail, stop, gate, movementHz, recordKeyboard);
                     using (input)
@@ -87,7 +104,10 @@ namespace InputSplice
                         input.Start();
                         if (stop.WaitOne(0)) Clock.Stop();
                         else started();
-                        video.Run(Clock, stop, gate, () => CheckRemainingSpace(drive.AvailableFreeSpace));
+                        video.Run(Clock, stop, gate, delegate {
+                            CheckDisplay();
+                            if (!DisplayChanged) CheckRemainingSpace(drive.AvailableFreeSpace);
+                        });
                     }
                 }
                 if (video.Frames == 0 && failure == null) throw new OperationCanceledException();
@@ -95,7 +115,6 @@ namespace InputSplice
             }
             catch (OperationCanceledException ex)
             {
-                // A stop before the first frame is a cancellation, never a saved recording.
                 if (video != null && video.Frames == 0)
                 {
                     try
@@ -141,7 +160,7 @@ namespace InputSplice
                     first_capture_ms = Milliseconds(video.FirstCapture), last_capture_ms = Milliseconds(video.LastCapture),
                     max_capture_duration_ms = Milliseconds(video.MaxCaptureTicks) },
                 duration_ms = Milliseconds(Clock.ElapsedTicks), event_count = count, movement_hz = movementHz,
-                record_keyboard = recordKeyboard, stopped_for_low_space = StoppedForSpace,
+                record_keyboard = recordKeyboard, stopped_for_low_space = StoppedForSpace, stopped_for_display_change = DisplayChanged,
                 coordinates = "Physical pixels. Desktop origin is the primary monitor top left. x,y are relative to the selected monitor top left. Positive axes point right and down. Outside points are retained.",
                 timing = new {
                     clock = "Windows performance counter via Stopwatch", frequency_hz = Stopwatch.Frequency,
